@@ -62,6 +62,9 @@ Tablet installiert ist.
   Artikel nur **Referenzlagerplatz**, wird er rot markiert und der Hauptlagerplatz genannt. Jeder Artikel lässt sich
   per Checkbox abhaken (Zähler „x von N abgehakt“). Es wird nichts gesendet; die Häkchen bleiben je Lagerplatz auf
   dem Tablet gespeichert (`localStorage`) und lassen sich je Platz zurücksetzen (`js/views/lagerplatzCheck.js`).
+  Ab v1.4.7 auch per **Scan**: „Artikel per Kamera abhaken“ (Kamera bleibt offen, erkennt mehrere Codes) oder
+  Einzelscan/Eingabe (Nummer/EAN). Steht ein gescannter Artikel laut System nicht auf dem Platz, wird er rot gemeldet
+  und unter „Gescannt, aber laut System NICHT auf …“ mit seinem Systemplatz aufgelistet.
 
 ## Artikel- und Lagerplatzliste aktualisieren
 

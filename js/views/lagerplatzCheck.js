@@ -1,27 +1,38 @@
-import { scanField } from '../formFields.js';
-import { loadArtikelLagerplatzListe, loadLagerplatzListe } from '../refData.js';
+import { scanField, normEan, eanList } from '../formFields.js';
+import { loadArtikelListe, loadArtikelLagerplatzListe, loadLagerplatzListe } from '../refData.js';
+import { startMultiScan, isMultiScanSupported } from '../massScan.js';
 
 // Lagerplatz-Check (Gegencheck, ab v1.4.6, nur Standort 106): Lagerplatz wählen → alle Artikel,
 // die laut System (data/artikel-lagerplatz.xlsx) auf diesem Platz stehen, werden aufgelistet und
 // können einzeln abgehakt werden. Ist der Platz für einen Artikel nur REFERENZlagerplatz (nicht
-// Hauptlagerplatz), wird das deutlich markiert. Es wird nichts gesendet – die Häkchen werden nur
-// auf dem Tablet gespeichert (localStorage, je Lagerplatz), damit sie beim Wechseln des Platzes
-// oder Neuladen der App erhalten bleiben.
+// Hauptlagerplatz), wird das deutlich markiert.
+// Ab v1.4.7 auch per Scan: Kamera (bleibt offen, erkennt mehrere Codes) oder Einzelscan/Eingabe.
+// Ein gescannter Artikel, der auf dem Platz stehen soll, wird abgehakt; steht er laut System NICHT
+// dort, wird er rot gemeldet und unter „Nicht erwartet“ aufgelistet.
+// Es wird nichts gesendet – Häkchen und „Nicht erwartet“ werden nur auf dem Tablet gespeichert
+// (localStorage, je Lagerplatz), damit sie beim Wechseln des Platzes oder Neuladen erhalten bleiben.
 const STORE_PREFIX = 'lagerplatzCheck:';
 
-function ladeHaken(platz) {
+function ladeStand(platz) {
   try {
-    return new Set(JSON.parse(localStorage.getItem(STORE_PREFIX + platz.toLowerCase()) || '[]'));
+    const v = JSON.parse(localStorage.getItem(STORE_PREFIX + platz.toLowerCase()) || '[]');
+    // v1.4.6 speicherte nur ein Array der abgehakten Artikelnummern.
+    if (Array.isArray(v)) return { haken: new Set(v), fremd: [] };
+    return { haken: new Set(v.haken || []), fremd: Array.isArray(v.fremd) ? v.fremd : [] };
   } catch {
-    return new Set();
+    return { haken: new Set(), fremd: [] };
   }
 }
-function speichereHaken(platz, set) {
+function speichereStand(platz, stand) {
   try {
-    if (set.size) localStorage.setItem(STORE_PREFIX + platz.toLowerCase(), JSON.stringify([...set]));
-    else localStorage.removeItem(STORE_PREFIX + platz.toLowerCase());
+    const key = STORE_PREFIX + platz.toLowerCase();
+    if (stand.haken.size || stand.fremd.length) {
+      localStorage.setItem(key, JSON.stringify({ haken: [...stand.haken], fremd: stand.fremd }));
+    } else {
+      localStorage.removeItem(key);
+    }
   } catch {
-    /* Speicher nicht verfügbar – Häkchen gelten dann nur bis zum Verlassen der Seite. */
+    /* Speicher nicht verfügbar – Stand gilt dann nur bis zum Verlassen der Seite. */
   }
 }
 
@@ -53,7 +64,7 @@ export async function renderLagerplatzCheck(container, router) {
   header.className = 'view-header';
   header.innerHTML = `
     <h1>Lagerplatz-Check</h1>
-    <p class="view-subtitle">Gegencheck: Welche Artikel stehen laut System auf dem Lagerplatz? Vor Ort abhaken.</p>
+    <p class="view-subtitle">Gegencheck: Welche Artikel stehen laut System auf dem Lagerplatz? Vor Ort abhaken oder scannen.</p>
   `;
   container.appendChild(header);
 
@@ -62,9 +73,10 @@ export async function renderLagerplatzCheck(container, router) {
   loading.textContent = 'Lade Lagerplatz- und Artikelliste…';
   container.appendChild(loading);
 
-  const [artikelLagerplatzListe, lagerplatzListe] = await Promise.all([
+  const [artikelLagerplatzListe, lagerplatzListe, artikelListe] = await Promise.all([
     loadArtikelLagerplatzListe(),
     loadLagerplatzListe(),
+    loadArtikelListe(),
   ]);
   loading.remove();
 
@@ -77,6 +89,28 @@ export async function renderLagerplatzCheck(container, router) {
     })
   );
   const platzItems = [...platzMap.values()];
+
+  // Nachschlage-Indizes für gescannte Codes: Artikelnummer und jede EAN → Artikel (Artikelliste
+  // plus Referenzliste, damit auch Artikel gefunden werden, die nur dort stehen).
+  const byNummer = new Map();
+  const byEan = new Map();
+  const merke = (a) => {
+    const k = String(a.nummer).trim().toLowerCase();
+    if (!byNummer.has(k)) byNummer.set(k, a);
+    eanList(a.ean).forEach((e) => {
+      if (!byEan.has(e)) byEan.set(e, []);
+      if (!byEan.get(e).some((x) => x.nummer === a.nummer)) byEan.get(e).push(a);
+    });
+  };
+  artikelListe.forEach(merke);
+  artikelLagerplatzListe.forEach(merke);
+  const systemByNummer = new Map(artikelLagerplatzListe.map((a) => [a.nummer, a]));
+  const resolveCode = (raw) => {
+    const direkt = byNummer.get(String(raw).trim().toLowerCase());
+    if (direkt) return [direkt];
+    const n = normEan(raw);
+    return n.length >= 6 ? byEan.get(n) || [] : [];
+  };
 
   const section = document.createElement('div');
   section.className = 'section';
@@ -111,26 +145,29 @@ export async function renderLagerplatzCheck(container, router) {
       .map((a) => ({ a, r: rolle(a, platz) }))
       .filter((x) => x.r)
       .sort((x, y) => String(x.a.nummer).localeCompare(String(y.a.nummer), 'de', { numeric: true }));
+    const aufPlatz = new Map(artikel.map((x) => [x.a.nummer, x]));
+
+    const stand = ladeStand(codeAnzeige);
+    // Häkchen von Artikeln, die nicht mehr auf dem Platz stehen (neue Liste), nicht mitzählen.
+    [...stand.haken].forEach((n) => { if (!aufPlatz.has(n)) stand.haken.delete(n); });
+    const speichern = () => speichereStand(codeAnzeige, stand);
 
     const sec = document.createElement('div');
     sec.className = 'section';
     result.appendChild(sec);
 
-    if (!artikel.length) {
-      sec.innerHTML = `<div class="empty-state">Laut System stehen auf <strong>${escapeHtml(codeAnzeige)}</strong> keine Artikel.</div>`;
-      return;
-    }
-
-    const haken = ladeHaken(codeAnzeige);
-    // Häkchen von Artikeln, die nicht mehr auf dem Platz stehen (neue Liste), nicht mitzählen.
-    const nummern = new Set(artikel.map((x) => x.a.nummer));
-    [...haken].forEach((n) => { if (!nummern.has(n)) haken.delete(n); });
-
-    const nRef = artikel.filter((x) => x.r.key === 'referenz').length;
     const summary = document.createElement('div');
     summary.className = 'check-summary';
     sec.appendChild(summary);
 
+    if (!artikel.length) {
+      const leer = document.createElement('div');
+      leer.className = 'empty-state';
+      leer.innerHTML = `Laut System stehen auf <strong>${escapeHtml(codeAnzeige)}</strong> keine Artikel.`;
+      sec.appendChild(leer);
+    }
+
+    const nRef = artikel.filter((x) => x.r.key === 'referenz').length;
     if (nRef) {
       const warn = document.createElement('div');
       warn.className = 'error-box';
@@ -139,24 +176,61 @@ export async function renderLagerplatzCheck(container, router) {
       sec.appendChild(warn);
     }
 
+    // ---- Scannen: Kamera (mehrere Codes, bleibt offen) oder Einzelscan/Eingabe ----
+    const scanBox = document.createElement('div');
+    scanBox.className = 'check-scan';
+    const camBtn = document.createElement('button');
+    camBtn.type = 'button';
+    camBtn.className = 'btn btn-primary btn-block';
+    camBtn.textContent = '📷 Artikel per Kamera abhaken';
+    scanBox.appendChild(camBtn);
+    if (!isMultiScanSupported()) {
+      camBtn.disabled = true;
+      const hint = document.createElement('div');
+      hint.className = 'check-sub';
+      hint.textContent = 'Kamera-Erkennung auf diesem Gerät nicht verfügbar – Artikel unten eingeben oder abhaken.';
+      scanBox.appendChild(hint);
+    }
+    const einzel = scanField({
+      id: 'check-artikel',
+      label: 'Artikel scannen oder eingeben (Nummer/EAN)',
+      placeholder: 'Artikelnummer oder EAN',
+    });
+    scanBox.appendChild(einzel.wrap);
+    const meldung = document.createElement('div');
+    meldung.className = 'check-meldung';
+    meldung.hidden = true;
+    scanBox.appendChild(meldung);
+    sec.appendChild(scanBox);
+
     const list = document.createElement('div');
     list.className = 'check-list';
     sec.appendChild(list);
 
-    const aktualisiere = () => {
-      summary.innerHTML = `<strong>${escapeHtml(codeAnzeige)}</strong>: ${artikel.length} Artikel laut System · ` +
-        `<span class="${haken.size === artikel.length ? 'check-done' : ''}">${haken.size} von ${artikel.length} abgehakt</span>`;
-      resetBtn.disabled = !haken.size;
-    };
+    const fremdSec = document.createElement('div');
+    sec.appendChild(fremdSec);
 
+    const resetBtn = document.createElement('button');
+    resetBtn.className = 'btn btn-ghost btn-block';
+    resetBtn.textContent = 'Alle Häkchen auf diesem Platz entfernen';
+    resetBtn.addEventListener('click', () => {
+      if (!confirm(`Alle Häkchen und gescannten Fremdartikel für ${codeAnzeige} entfernen?`)) return;
+      stand.haken.clear();
+      stand.fremd = [];
+      speichern();
+      zeige(codeAnzeige);
+    });
+    sec.appendChild(resetBtn);
+
+    const rows = new Map();
     artikel.forEach(({ a, r }) => {
       const row = document.createElement('label');
-      row.className = 'check-row' + (r.key === 'referenz' ? ' check-ref' : '') + (haken.has(a.nummer) ? ' checked' : '');
+      row.className = 'check-row' + (r.key === 'referenz' ? ' check-ref' : '');
       const hinweis = r.key === 'referenz'
         ? `<span class="badge badge-verschrottung">Referenzlagerplatz</span> <span class="check-sub">Hauptlagerplatz: <strong>${escapeHtml(r.hauptPlatz)}</strong></span>`
         : `<span class="badge badge-fertig">Hauptlagerplatz</span>${r.andere.length ? ` <span class="check-sub">Weitere Plätze: ${escapeHtml(r.andere.join(', '))}</span>` : ''}`;
       row.innerHTML = `
-        <input type="checkbox" ${haken.has(a.nummer) ? 'checked' : ''} />
+        <input type="checkbox" />
         <span class="check-body">
           <span class="check-title">${escapeHtml(a.nummer)}</span>
           <span class="check-text">${escapeHtml(a.bezeichnung || '')}</span>
@@ -164,25 +238,119 @@ export async function renderLagerplatzCheck(container, router) {
         </span>
       `;
       const cb = row.querySelector('input');
-      cb.addEventListener('change', () => {
-        if (cb.checked) haken.add(a.nummer); else haken.delete(a.nummer);
-        row.classList.toggle('checked', cb.checked);
-        speichereHaken(codeAnzeige, haken);
-        aktualisiere();
-      });
+      cb.addEventListener('change', () => setzeHaken(a.nummer, cb.checked));
+      rows.set(a.nummer, { row, cb });
       list.appendChild(row);
     });
 
-    const resetBtn = document.createElement('button');
-    resetBtn.className = 'btn btn-ghost btn-block';
-    resetBtn.textContent = 'Alle Häkchen auf diesem Platz entfernen';
-    resetBtn.addEventListener('click', () => {
-      if (!confirm(`Alle Häkchen für ${codeAnzeige} entfernen?`)) return;
-      haken.clear();
-      speichereHaken(codeAnzeige, haken);
-      zeige(codeAnzeige);
+    function setzeHaken(nummer, an) {
+      if (an) stand.haken.add(nummer); else stand.haken.delete(nummer);
+      speichern();
+      aktualisiere();
+    }
+
+    function aktualisiere() {
+      rows.forEach(({ row, cb }, nummer) => {
+        const an = stand.haken.has(nummer);
+        cb.checked = an;
+        row.classList.toggle('checked', an);
+      });
+      summary.innerHTML = `<strong>${escapeHtml(codeAnzeige)}</strong>: ${artikel.length} Artikel laut System · ` +
+        `<span class="${artikel.length && stand.haken.size === artikel.length ? 'check-done' : ''}">${stand.haken.size} von ${artikel.length} abgehakt</span>` +
+        (stand.fremd.length ? ` · <span class="check-fremd-count">${stand.fremd.length} nicht erwartet</span>` : '');
+      resetBtn.disabled = !stand.haken.size && !stand.fremd.length;
+      fremdSec.innerHTML = '';
+      if (stand.fremd.length) {
+        const box = document.createElement('div');
+        box.className = 'error-box check-fremd';
+        box.innerHTML = `<strong>❗ Gescannt, aber laut System NICHT auf ${escapeHtml(codeAnzeige)} (${stand.fremd.length}):</strong>` +
+          '<ul>' + stand.fremd.map((f) =>
+            `<li><strong>${escapeHtml(f.nummer || f.code)}</strong> ${escapeHtml(f.bezeichnung || (f.nummer ? '' : '– Code nicht in Artikelliste'))}` +
+            `${f.system ? ` <span class="check-sub">· laut System auf: ${escapeHtml(f.system)}</span>` : f.nummer ? ' <span class="check-sub">· kein Lagerplatz im System</span>' : ''}</li>`
+          ).join('') + '</ul>';
+        fremdSec.appendChild(box);
+      }
+    }
+
+    // Einen gescannten/eingegebenen Code verarbeiten. Ergebnis: 'abgehakt' | 'schon' | 'fremd' | 'platz' | 'leer'
+    function verarbeite(raw, { unbekanntMerken = true } = {}) {
+      const code = String(raw || '').trim();
+      if (!code) return { key: 'leer' };
+      const k = resolveCode(code);
+      if (!k.length) {
+        if (platzMap.has(code.toLowerCase())) return { key: 'platz' }; // Lagerplatz-Etikett im Bild
+        // Kamera: fremde Barcodes auf Verpackungen o.ä. nicht als „nicht erwartet“ merken.
+        if (!unbekanntMerken) return { key: 'unbekannt' };
+        if (!stand.fremd.some((f) => f.code === code)) stand.fremd.push({ code, nummer: '', bezeichnung: '', system: '' });
+        speichern();
+        aktualisiere();
+        return { key: 'fremd', text: `Code ${code} ist nicht in der Artikelliste.` };
+      }
+      // Bei mehreren Artikeln mit derselben EAN den nehmen, der auf dem Platz stehen soll.
+      const a = k.find((x) => aufPlatz.has(x.nummer)) || k[0];
+      if (aufPlatz.has(a.nummer)) {
+        if (stand.haken.has(a.nummer)) return { key: 'schon', a };
+        setzeHaken(a.nummer, true);
+        return { key: 'abgehakt', a };
+      }
+      const sys = systemByNummer.get(a.nummer);
+      if (!stand.fremd.some((f) => f.nummer === a.nummer)) {
+        stand.fremd.push({ code, nummer: a.nummer, bezeichnung: a.bezeichnung || '', system: (sys && sys.lagerplatz) || '' });
+      }
+      speichern();
+      aktualisiere();
+      return { key: 'fremd', a, system: (sys && sys.lagerplatz) || '' };
+    }
+
+    function zeigeMeldung(res) {
+      meldung.hidden = false;
+      meldung.className = 'check-meldung ' + (res.key === 'fremd' ? 'warn' : res.key === 'abgehakt' ? 'ok' : '');
+      const name = res.a ? `${res.a.nummer} – ${res.a.bezeichnung || ''}` : '';
+      meldung.textContent =
+        res.key === 'abgehakt' ? `✅ Abgehakt: ${name}`
+        : res.key === 'schon' ? `☑️ War schon abgehakt: ${name}`
+        : res.key === 'platz' ? 'Das ist ein Lagerplatz-Etikett, kein Artikel.'
+        : res.key === 'fremd' ? (res.a
+          ? `❗ NICHT auf ${codeAnzeige} laut System: ${name}${res.system ? ` (laut System auf: ${res.system})` : ' (kein Lagerplatz im System)'}`
+          : `❗ ${res.text}`)
+        : '';
+      if (res.key === 'abgehakt' || res.key === 'schon') {
+        const r = rows.get(res.a.nummer);
+        if (r) r.row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      }
+      if (res.key === 'fremd' && navigator.vibrate) navigator.vibrate([150, 80, 150]);
+    }
+
+    einzel.input.addEventListener('change', () => {
+      const res = verarbeite(einzel.input.value);
+      if (res.key === 'leer') return;
+      zeigeMeldung(res);
+      einzel.input.value = '';
     });
-    sec.appendChild(resetBtn);
+
+    camBtn.addEventListener('click', async () => {
+      await startMultiScan({
+        title: `Lagerplatz-Check ${codeAnzeige}`,
+        lookup: (raw) => {
+          const k = resolveCode(raw);
+          if (!k.length) return null;
+          const a = k.find((x) => aufPlatz.has(x.nummer)) || k[0];
+          const ok = aufPlatz.has(a.nummer);
+          return {
+            known: true,
+            warn: !ok,
+            short: a.nummer,
+            label: `${ok ? '✅' : '❗ NICHT AUF DIESEM PLATZ –'} ${a.nummer} – ${a.bezeichnung || ''}`,
+          };
+        },
+        // Mitgezählt werden neu abgehakte Artikel (grün) und Artikel, die laut System NICHT auf dem
+        // Platz stehen (rot, mit Warnzeile + Vibration); schon abgehakte und unbekannte Codes grau.
+        onCapture: (raw) => ['abgehakt', 'fremd'].includes(verarbeite(raw, { unbekanntMerken: false }).key),
+        warnText: (w) => `❗ ${w.length} Artikel laut System NICHT auf ${codeAnzeige}: ${w.map((x) => x.short).join(', ')}`,
+      });
+      aktualisiere();
+    });
+
     aktualisiere();
   }
 }

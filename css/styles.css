@@ -374,3 +374,10 @@ h3 { margin: 0; }
 .check-text { font-size: 0.92rem; }
 .check-hint { font-size: 0.85rem; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .check-sub { color: var(--text-muted); }
+.check-scan { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 14px; }
+.check-meldung { font-weight: 600; padding: 9px 12px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--border); }
+.check-meldung.ok { background: #e2f5ec; border-color: var(--success); color: var(--success); }
+.check-meldung.warn { background: var(--danger-bg); border-color: var(--danger); color: var(--danger); }
+.check-fremd { margin-top: 12px; }
+.check-fremd ul { margin: 6px 0 0; padding-left: 20px; }
+.check-fremd-count { color: var(--danger); font-weight: 700; }
