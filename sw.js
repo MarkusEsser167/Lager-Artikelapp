@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lager-meldung-v35';
+const CACHE_NAME = 'lager-meldung-v36';
 const PRECACHE = [
   './',
   './index.html',
@@ -21,6 +21,7 @@ const PRECACHE = [
   './js/views/newMassenkorrektur.js',
   './js/views/newFehlbestand.js',
   './js/views/newLagerplatzErfassung.js',
+  './js/views/lagerplatzCheck.js',
   './js/massScan.js',
   './vendor/xlsx.full.min.js',
   './vendor/jspdf.umd.min.js',

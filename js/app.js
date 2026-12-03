@@ -4,6 +4,7 @@ import { renderNewVerschrottung } from './views/newVerschrottung.js';
 import { renderNewMassenkorrektur } from './views/newMassenkorrektur.js';
 import { renderNewFehlbestand } from './views/newFehlbestand.js';
 import { renderNewLagerplatzErfassung } from './views/newLagerplatzErfassung.js';
+import { renderLagerplatzCheck } from './views/lagerplatzCheck.js';
 
 const appEl = document.getElementById('app');
 
@@ -31,6 +32,8 @@ async function route() {
       await renderNewFehlbestand(appEl, router);
     } else if (head === 'lagerplatz-erfassung') {
       await renderNewLagerplatzErfassung(appEl, router);
+    } else if (head === 'lagerplatz-check') {
+      await renderLagerplatzCheck(appEl, router);
     } else {
       await renderHome(appEl, router);
     }

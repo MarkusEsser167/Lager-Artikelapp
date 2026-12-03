@@ -359,3 +359,18 @@ h3 { margin: 0; }
 .multi-chip.warn { border-left-color: #e74c3c; background: #3b1d1a; font-weight: 600; }
 .multi-warn { background: #c0392b; color: #fff; font-weight: 700; font-size: 0.9rem; padding: 7px 10px; border-radius: 6px; margin-bottom: 6px; }
 .protocol-card.row-warn { border-left: 5px solid var(--danger); background: var(--danger-bg); }
+
+/* Lagerplatz-Check (Gegencheck je Lagerplatz, nur 106) */
+.check-summary { font-size: 1rem; margin-bottom: 10px; }
+.check-summary .check-done { color: var(--success); font-weight: 700; }
+.check-list { display: flex; flex-direction: column; gap: 8px; }
+.check-row { display: flex; gap: 14px; align-items: flex-start; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; cursor: pointer; }
+.check-row input[type="checkbox"] { width: 28px; height: 28px; flex: none; margin: 2px 0 0; accent-color: var(--success); }
+.check-row.checked { background: #e2f5ec; border-color: var(--success); }
+.check-row.check-ref { border-left: 5px solid var(--danger); background: var(--danger-bg); }
+.check-row.check-ref.checked { background: #f3e3d9; }
+.check-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.check-title { font-weight: 700; font-size: 1.05rem; }
+.check-text { font-size: 0.92rem; }
+.check-hint { font-size: 0.85rem; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.check-sub { color: var(--text-muted); }

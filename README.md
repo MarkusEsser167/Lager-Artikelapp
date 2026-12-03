@@ -57,6 +57,12 @@ Tablet installiert ist.
 - Automatischer Mailversand über ein Google-Apps-Script-Webhook; Fallback: Download + E-Mail-Entwurf,
   falls der automatische Versand nicht erreichbar ist (Anhang muss dann manuell hinzugefügt werden)
 
+- **Lagerplatz-Check** (ab v1.4.6, nur Standort 106) – Gegencheck je Lagerplatz: Lagerplatz wählen oder scannen,
+  dann werden alle Artikel angezeigt, die laut `data/artikel-lagerplatz.xlsx` dort stehen. Ist der Platz für einen
+  Artikel nur **Referenzlagerplatz**, wird er rot markiert und der Hauptlagerplatz genannt. Jeder Artikel lässt sich
+  per Checkbox abhaken (Zähler „x von N abgehakt“). Es wird nichts gesendet; die Häkchen bleiben je Lagerplatz auf
+  dem Tablet gespeichert (`localStorage`) und lassen sich je Platz zurücksetzen (`js/views/lagerplatzCheck.js`).
+
 ## Artikel- und Lagerplatzliste aktualisieren
 
 Die Vorschlagslisten für die Formulare liegen als Excel-Dateien im Repo:

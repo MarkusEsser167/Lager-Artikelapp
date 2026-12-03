@@ -56,11 +56,17 @@ export async function renderHome(container, router) {
   erfassungBtn.innerHTML = '📷<br>Lagerplatz-Erfassung (Kamera)';
   erfassungBtn.addEventListener('click', () => router.navigate('lagerplatz-erfassung'));
 
+  const checkBtn = document.createElement('button');
+  checkBtn.className = 'btn btn-secondary btn-tile';
+  checkBtn.innerHTML = '☑️<br>Lagerplatz-Check';
+  checkBtn.addEventListener('click', () => router.navigate('lagerplatz-check'));
+
   actions.appendChild(lagerBtn);
   actions.appendChild(verschrottungBtn);
   actions.appendChild(korrekturBtn);
   actions.appendChild(fehlbestandBtn);
   actions.appendChild(erfassungBtn);
+  actions.appendChild(checkBtn);
   container.appendChild(actions);
 
   const meldungen = await MeldungStore.listMeldungen();
